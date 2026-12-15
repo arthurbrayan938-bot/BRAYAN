@@ -1,0 +1,207 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FACE MIRROR 3D</title>
+<script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050914;color:white;font-family:Arial}
+header{text-align:center;padding:22px;color:#00eaff;font-size:25px;font-weight:bold;letter-spacing:3px}
+main{max-width:850px;margin:auto;padding:12px}
+.panels{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.panel{background:#0b1728;border:1px solid #14516b;border-radius:15px;padding:10px;min-width:0}
+h2{text-align:center;color:#00eaff;font-size:16px}
+.camera,.avatar{width:100%;aspect-ratio:3/4;background:#000;border-radius:12px;overflow:hidden;position:relative}
+video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.scan{position:absolute;left:0;top:0;width:100%;height:3px;background:#00faff;box-shadow:0 0 15px #00eaff;display:none;animation:scan 2s linear infinite}
+@keyframes scan{to{top:100%}}
+.avatar{background:linear-gradient(#153858,#07101c);display:flex;align-items:center;justify-content:center}
+#face{width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;transition:.15s}
+.head{width:72%;height:65%;background:#f1c49d;border-radius:48% 48% 44% 44%;position:relative;box-shadow:inset -12px -8px 0 #0002}
+.hair{position:absolute;top:-5%;left:-3%;width:106%;height:34%;background:#362018;border-radius:60% 60% 25% 20%;z-index:2}
+.eye{position:absolute;top:43%;width:12%;height:8%;background:white;border-radius:50%;border:2px solid #43251d}
+.eye:after{content:"";position:absolute;left:35%;top:10%;width:45%;height:80%;background:#241c1a;border-radius:50%}
+.eye.left{left:20%}.eye.right{right:20%}
+.mouth{position:absolute;top:70%;left:37%;width:27%;height:7%;background:#a94349;border-radius:0 0 50% 50%;transition:.15s}
+.nose{position:absolute;top:52%;left:46%;width:9%;height:16%;border-radius:50%;border-bottom:3px solid #bd8c6c}
+.neutral .mouth{height:4%;border-radius:50%}
+.smile .mouth{height:13%;border-radius:0 0 50% 50%}
+.open .mouth{height:19%;width:18%;left:41%;border-radius:50%;background:#542027}
+.blink .eye{height:2%;top:47%}
+.hair.male{background:#191c28;height:26%;border-radius:50% 50% 10% 10%}
+.controls{margin-top:18px;background:#0b1728;padding:15px;border:1px solid #14516b;border-radius:15px}
+button,select{width:100%;padding:14px;margin-top:10px;border:0;border-radius:10px;font-weight:bold;font-size:15px}
+button{background:#00cce8;color:#00131c}
+select{background:#142c43;color:white}
+.secondary{background:#173449;color:white}
+#status{text-align:center;color:#00eaff;margin:15px}
+small{color:#a8c7d5}
+@media(max-width:360px){h2{font-size:13px}.panel{padding:6px}}
+</style>
+</head>
+<body>
+
+<header>◈ FACE MIRROR 3D ◈</header>
+<main>
+
+<p style="text-align:center">SEU ROSTO EM TEMPO REAL + AVATAR VIRTUAL</p>
+
+<div class="panels">
+ <div class="panel">
+  <h2>📷 SUA CÂMERA</h2>
+  <div class="camera">
+   <video id="video" autoplay muted playsinline></video>
+   <div class="scan" id="scan"></div>
+  </div>
+ </div>
+
+ <div class="panel">
+  <h2>🤖 SEU AVATAR</h2>
+  <div class="avatar">
+   <div id="face" class="neutral">
+    <div class="head">
+     <div class="hair" id="hair"></div>
+     <div class="eye left"></div>
+     <div class="eye right"></div>
+     <div class="nose"></div>
+     <div class="mouth"></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<div class="controls">
+ <h2>CONFIGURAÇÃO DO AVATAR</h2>
+ <select id="gender">
+  <option value="female">Feminino</option>
+  <option value="male">Masculino</option>
+ </select>
+ <button onclick="start()">📷 ABRIR CÂMERA E COMEÇAR</button>
+ <button class="secondary" onclick="stop()">DESLIGAR CÂMERA</button>
+ <button class="secondary" onclick="document.documentElement.requestFullscreen()">TELA CHEIA</button>
+ <div id="status">AGUARDANDO CÂMERA...</div>
+ <small>O avatar acompanha expressões detectadas pela câmera.</small>
+</div>
+
+</main>
+
+<script>
+const video=document.getElementById("video");
+const face=document.getElementById("face");
+const hair=document.getElementById("hair");
+const status=document.getElementById("status");
+const scan=document.getElementById("scan");
+let stream=null;
+let running=false;
+let models=false;
+
+document.getElementById("gender").onchange=e=>{
+ hair.className="hair "+(e.target.value==="male"?"male":"");
+};
+
+async function loadModels(){
+ if(models)return true;
+ status.textContent="CARREGANDO RECONHECIMENTO...";
+ try{
+  const base="https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights";
+  await faceapi.nets.tinyFaceDetector.loadFromUri(base);
+  await faceapi.nets.faceLandmark68Net.loadFromUri(base);
+  models=true;
+  return true;
+ }catch(e){
+  status.textContent="ERRO AO CARREGAR MODELOS. VERIFIQUE A INTERNET.";
+  return false;
+ }
+}
+
+async function start(){
+ try{
+  if(!navigator.mediaDevices?.getUserMedia){
+   status.textContent="Use HTTPS ou localhost para abrir a câmera.";
+   return;
+  }
+  stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:"user"},audio:false
+  });
+  video.srcObject=stream;
+  await video.play();
+  running=true;
+  scan.style.display="block";
+  if(await loadModels()){
+   status.textContent="SCANNER ATIVO — OLHE PARA A CÂMERA";
+   detect();
+  }
+ }catch(e){
+  status.textContent="PERMISSÃO DA CÂMERA NEGADA OU INDISPONÍVEL.";
+ }
+}
+
+async function detect(){
+ while(running){
+  try{
+   if(video.readyState>=2){
+    const result=await faceapi.detectSingleFace(
+     video,new faceapi.TinyFaceDetectorOptions()
+    ).withFaceLandmarks();
+
+    if(result){
+     const points=result.landmarks.positions;
+     const left=points.slice(36,42);
+     const right=points.slice(42,48);
+     const mouth=points.slice(60,68);
+
+     function distance(a,b){
+      return Math.hypot(a.x-b.x,a.y-b.y);
+     }
+
+     const eyeOpen=(arr)=>
+      (distance(arr[1],arr[5])+distance(arr[2],arr[4]))/
+      (2*distance(arr[0],arr[3]));
+
+     const eye= (eyeOpen(left)+eyeOpen(right))/2;
+     const mouthOpen=distance(mouth[2],mouth[6])/
+      distance(mouth[0],mouth[4]);
+
+     let expression="neutral";
+
+     if(eye<0.19)expression="blink";
+     else if(mouthOpen>0.32)expression="open";
+     else{
+      const smile=distance(points[48],points[54])/
+       distance(points[36],points[45]);
+      if(smile>0.85)expression="smile";
+     }
+
+     face.className=expression;
+     status.textContent="ROSTO DETECTADO — "+expression.toUpperCase();
+    }else{
+     face.className="neutral";
+     status.textContent="PROCURANDO ROSTO...";
+    }
+   }
+  }catch(e){}
+  await new Promise(r=>setTimeout(r,120));
+ }
+}
+
+function stop(){
+ running=false;
+ if(stream){
+  stream.getTracks().forEach(t=>t.stop());
+  stream=null;
+ }
+ video.srcObject=null;
+ scan.style.display="none";
+ face.className="neutral";
+ status.textContent="CÂMERA DESLIGADA";
+}
+
+window.addEventListener("pagehide",stop);
+</script>
+</body>
+  </html>
+  
